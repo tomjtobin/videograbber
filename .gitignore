@@ -1,0 +1,33 @@
+# OS/editor
+.DS_Store
+.vscode/
+
+# Python/cache
+.venv/
+__pycache__/
+*.pyc
+.cache/
+.tmp/
+.mpl/
+
+# Runtime/output
+clips/
+tmp_frames/
+runs_yolo26/
+guesses.json
+videograbber
+
+# Large media/model artifacts
+*.mp4
+*.webm
+*.zip
+*.tar.gz
+*.pt
+
+# Imported external projects / subrepos
+Automatic-License-Plate-Recognition-using-YOLOv8/
+ultralytics/
+openalpr/
+
+# Dataset / training artifacts
+License Plate Recognition.v4-resized640_aug3x-accurate.yolo26/

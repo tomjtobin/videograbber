@@ -1,0 +1,51 @@
+[
+  {
+    "clip": "clips/c_20260223_001026Z_2bcce986.mp4",
+    "expected_plate": "6JPR877",
+    "expected_time_sec": 19.0,
+    "time_window_sec": [17.0, 20.5],
+    "notes": "Baseline near camera"
+  },
+  {
+    "clip": "c_20260222_230615Z_7af3b326.mp4",
+    "expected_plate": "9NOB654",
+    "expected_time_sec": 258.0,
+    "time_window_sec": [256.0, 261.0],
+    "notes": "Hard mid-distance"
+  },
+  {
+    "clip": "clips/c_20260222_231306Z_c5091f27.mp4",
+    "expected_plate": "8LLN253",
+    "expected_time_sec": 278.0,
+    "time_window_sec": [276.0, 282.0],
+    "notes": "5-minute clip, around 4:38"
+  },
+  {
+    "clip": "c_20260223_000527Z_ce2c4fd6.mp4",
+    "expected_plate": "4Z667C4",
+    "expected_time_sec": 8.6,
+    "time_window_sec": [7.5, 10.0],
+    "notes": "Commercial plate, receding"
+  },
+  {
+    "clip": "c_20260223_000903Z_57cde2ca.mp4",
+    "expected_plate": "9YLP221",
+    "expected_time_sec": 16.3,
+    "time_window_sec": [15.0, 17.5],
+    "notes": "Near 16s"
+  },
+  {
+    "clip": "clips/c_20260223_014959Z_65c74407.mp4",
+    "expected_plate": "7WCA094",
+    "expected_time_sec": 8.5,
+    "time_window_sec": [8.0, 9.0],
+    "notes": "Distant pass, first segment"
+  },
+  {
+    "clip": "clips/c_20260223_015025Z_2da7a499.mp4",
+    "expected_plate": "7WCA094",
+    "expected_time_sec": 15.0,
+    "time_window_sec": [13.0, 17.0],
+    "notes": "Same plate, closer in second clip"
+  }
+]

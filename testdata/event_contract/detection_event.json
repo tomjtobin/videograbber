@@ -1,0 +1,11 @@
+{
+  "detection_id": "d_driveway1_20260302T225418123Z_00",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260302_225406Z_2f949639",
+  "observed_at": "2026-03-02T22:54:18.123Z",
+  "source": "yolo26",
+  "type": "plate",
+  "value": "8LLN253",
+  "confidence": 0.4509,
+  "bbox": {"x": 0.37, "y": 0.57, "w": 0.18, "h": 0.05}
+}

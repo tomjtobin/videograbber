@@ -1,0 +1,1 @@
+go run ./cmd/videograbber -config ./config.yaml -stdout -progress

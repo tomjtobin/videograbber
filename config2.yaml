@@ -1,0 +1,52 @@
+camera_id: driveway1
+
+input:
+  url: clips/c_20260222_231306Z_c5091f27.mp4
+  rtsp_transport: tcp
+  seek_seconds: 0
+
+mqtt:
+  broker: mqtt://radiopi.local:1883
+  client_id: videograbber-dev
+  username: ""
+  password: ""
+  topic_clip: radioui/video/clip
+  topic_detection: radioui/video/detection
+  qos: 1
+
+clip:
+  dir: ./clips
+  seconds: 20
+  rotate_degrees: 0
+  flip_horizontal: false
+  sampling:
+    enabled: true
+    interval_seconds: 15
+
+alpr:
+  enabled: false
+  binary: ./openalpr/local/bin/alpr
+  country: us
+  config: ./openalpr/local/openalpr/local/etc/openalpr/openalpr.conf
+  runtime: ./openalpr/local/share/openalpr/runtime_data
+  top_n: 5
+  scan_count: 12
+  frame_filter: scale=1280:-1
+
+yolo:
+  enabled: false
+  python: ./.venv/bin/python
+  script: ./scripts/yolo_alpr.py
+  model: ./license_plate_detector.pt
+  top_n: 5
+
+yolo26:
+  enabled: true
+  python: ./.venv/bin/python
+  script: ./scripts/yolo_alpr.py
+  model: ./anpr_best.pt
+  top_n: 5
+  video_mode: true
+  frame_stride: 5
+  save_crops: true
+  crop_dir: ./clips/crops
