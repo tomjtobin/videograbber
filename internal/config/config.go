@@ -33,10 +33,13 @@ type MQTTConfig struct {
 	TopicClip      string `yaml:"topic_clip"`
 	TopicDetection string `yaml:"topic_detection"`
 
-	QoS byte `yaml:"qos"`
+	QoS             byte `yaml:"qos"`
+	IncludeCropB64  bool `yaml:"include_crop_b64"`
+	CropB64MaxBytes int  `yaml:"crop_b64_max_bytes"`
 }
 
 type ClipConfig struct {
+	Mode    string `yaml:"mode"`
 	Dir     string `yaml:"dir"`
 	Seconds int    `yaml:"seconds"`
 	RotateDegrees int  `yaml:"rotate_degrees"`
@@ -100,6 +103,12 @@ func Load(path string) (*Config, error) {
 	if c.Clip.Seconds <= 0 {
 		c.Clip.Seconds = 10
 	}
+	if c.Clip.Mode == "" {
+		c.Clip.Mode = "discrete"
+	}
+	if c.Clip.Mode != "discrete" && c.Clip.Mode != "continuous" {
+		return nil, errors.New("clip.mode must be one of: discrete, continuous")
+	}
 	if c.Clip.RotateDegrees != 0 && c.Clip.RotateDegrees != 90 && c.Clip.RotateDegrees != 180 && c.Clip.RotateDegrees != 270 {
 		return nil, errors.New("clip.rotate_degrees must be one of 0, 90, 180, 270")
 	}
@@ -115,6 +124,9 @@ func Load(path string) (*Config, error) {
 	}
 	if c.MQTT.QoS == 0 {
 		c.MQTT.QoS = 1
+	}
+	if c.MQTT.IncludeCropB64 && c.MQTT.CropB64MaxBytes <= 0 {
+		c.MQTT.CropB64MaxBytes = 16 * 1024
 	}
 
 	if c.ALPR.Country == "" {

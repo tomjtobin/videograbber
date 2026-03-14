@@ -74,6 +74,78 @@ This enables "capture video when radios are present" even if ALPR returns no pla
 }
 ```
 
+Embedded crop example (from `clips/crops/c_20260314_000905Z_4fa849c6_f000175_8LN2521_0776.jpg`):
+
+```json
+{
+  "detection_id": "d_driveway1_20260314T000922776Z_02",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260314_000905Z_4fa849c6",
+  "observed_at": "2026-03-14T00:09:22.776399Z",
+  "source": "yolo26",
+  "clip_seq": 1,
+  "input_time": "04:45",
+  "type": "plate",
+  "value": "8LN2521",
+  "confidence": 0.31,
+  "bbox": {"x": 0.24, "y": 0.57, "w": 0.17, "h": 0.05},
+  "crop_uri": "file://./clips/crops/c_20260314_000905Z_4fa849c6_f000175_8LN2521_0776.jpg",
+  "crop_b64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/.../ioorrotpCUUXbJoI4/llXPcZqYzxgcyD86KKuUnqNRQ03kCDiUciuZ1+/V7j923frRRXM3oPY//2Q=="
+}
+```
+
+The sample `crop_b64` above is truncated for readability; real messages contain the full base64 payload.
+
+#### Detection event examples (current `yolo26` output style)
+
+Notes:
+- `detection_id` timestamp token should be derived from `observed_at` (UTC, millisecond precision), not clip start.
+- `_<nn>` is a disambiguation suffix when multiple detections share the same camera + millisecond timestamp.
+- `crop_b64` is optional and present when `mqtt.include_crop_b64: true`.
+
+```json
+{
+  "detection_id": "d_driveway1_20260302T223108239Z_00",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260302_223106Z_299a8e23",
+  "observed_at": "2026-03-02T22:31:08.239729Z",
+  "source": "yolo26",
+  "clip_seq": 22,
+  "type": "plate",
+  "value": "6JPR822",
+  "confidence": 0.6344326152630965,
+  "bbox": {"x": 0.9166666666666666, "y": 0.55, "w": 0.07916666666666666, "h": 0.05078125},
+  "crop_uri": "file://./clips/crops/c_20260302_223106Z_299a8e23_f000030_6JP_0767.jpg",
+  "crop_b64": "...optional base64 jpg bytes..."
+}
+{
+  "detection_id": "d_driveway1_20260302T223107239Z_01",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260302_223106Z_299a8e23",
+  "observed_at": "2026-03-02T22:31:07.239729Z",
+  "source": "yolo26",
+  "clip_seq": 22,
+  "type": "plate",
+  "value": "6JPRBZZ",
+  "confidence": 0.4986077056759164,
+  "bbox": {"x": 0.6347222222222222, "y": 0.5578125, "w": 0.15138888888888888, "h": 0.04609375},
+  "crop_uri": "file://./clips/crops/c_20260302_223106Z_299a8e23_f000015_6JPRBZZ_0708.jpg"
+}
+{
+  "detection_id": "d_driveway1_20260302T223106906Z_02",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260302_223106Z_299a8e23",
+  "observed_at": "2026-03-02T22:31:06.906395666Z",
+  "source": "yolo26",
+  "clip_seq": 22,
+  "type": "plate",
+  "value": "6JPR877",
+  "confidence": 0.36068645409849737,
+  "bbox": {"x": 0.5305555555555556, "y": 0.559375, "w": 0.14722222222222223, "h": 0.04453125},
+  "crop_uri": "file://./clips/crops/c_20260302_223106Z_299a8e23_f000010_6JPR877_0494.jpg"
+}
+```
+
 Implementation note:
 - To support triggers with pre-roll, `videograbber` should maintain a rolling buffer (ring buffer) of the most recent N seconds so it can cut clips that start before the trigger message arrival time.
 

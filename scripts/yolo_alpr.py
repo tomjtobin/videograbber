@@ -72,26 +72,53 @@ def _ca_confusion_variants(text: str):
     if len(text) < 6 or len(text) > 8:
         return [text] if text else []
 
-    digit_to_alpha = {"0": "O", "1": "I", "2": "Z", "5": "S", "6": "G", "7": "T", "8": "B"}
-    alpha_to_digit = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8"}
+    digit_to_alpha = {"0": "O", "1": "I", "2": "Z", "5": "S", "6": "G", "7": "T", "8": "B", "9": "P"}
+    alpha_to_digit = {"O": "0", "Q": "0", "D": "0", "I": "1", "L": "1", "Z": "2", "S": "5", "G": "6", "T": "7", "B": "8", "P": "9"}
 
     if len(text) == 7:
         target_digit_pos = {0, 4, 5, 6}
     else:
         target_digit_pos = {0, len(text) - 3, len(text) - 2, len(text) - 1}
 
+    alpha_to_alpha = {
+        "H": "M",
+        "M": "H",
+    }
+
     variants = {text}
     chars = list(text)
+    per_pos_alts = []
     for i, ch in enumerate(chars):
         expect_digit = i in target_digit_pos
+        alts = []
         if expect_digit and ch in alpha_to_digit:
-            alt = chars.copy()
-            alt[i] = alpha_to_digit[ch]
-            variants.add("".join(alt))
+            alts.append(alpha_to_digit[ch])
         elif (not expect_digit) and ch in digit_to_alpha:
-            alt = chars.copy()
-            alt[i] = digit_to_alpha[ch]
-            variants.add("".join(alt))
+            alts.append(digit_to_alpha[ch])
+        if (not expect_digit) and ch in alpha_to_alpha:
+            alts.append(alpha_to_alpha[ch])
+        if alts:
+            uniq = sorted(set(a for a in alts if a != ch))
+            if uniq:
+                per_pos_alts.append((i, uniq))
+
+    for i, alts in per_pos_alts:
+        for a in alts:
+            v = chars.copy()
+            v[i] = a
+            variants.add("".join(v))
+
+    # Allow up to two substitutions to recover common compound OCR confusions.
+    for a_idx in range(len(per_pos_alts)):
+        i, alts_i = per_pos_alts[a_idx]
+        for b_idx in range(a_idx + 1, len(per_pos_alts)):
+            j, alts_j = per_pos_alts[b_idx]
+            for ai in alts_i:
+                for bj in alts_j:
+                    v = chars.copy()
+                    v[i] = ai
+                    v[j] = bj
+                    variants.add("".join(v))
 
     return sorted(v for v in variants if v)
 
@@ -107,6 +134,7 @@ def _normalize_ca_char(ch: str, digit_pos: bool) -> str:
         "G": "6",
         "T": "7",
         "B": "8",
+        "P": "9",
     }
     m_alpha = {
         "0": "O",
@@ -116,6 +144,7 @@ def _normalize_ca_char(ch: str, digit_pos: bool) -> str:
         "6": "G",
         "7": "T",
         "8": "B",
+        "9": "P",
     }
     if digit_pos:
         return m_digit.get(ch, ch)
@@ -262,6 +291,71 @@ def _prepare_ocr_input(crop):
     gray = cv2.GaussianBlur(gray, (3, 3), 0)
     _, thr = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
     return thr
+
+
+def _prepare_ocr_inputs(crop):
+    plate_img = _rectify_plate_crop(crop)
+    gray = cv2.cvtColor(plate_img, cv2.COLOR_BGR2GRAY)
+    clahe = cv2.createCLAHE(clipLimit=2.0, tileGridSize=(8, 8))
+    base = clahe.apply(gray)
+    base = cv2.resize(base, None, fx=3.0, fy=3.0, interpolation=cv2.INTER_CUBIC)
+    base = cv2.GaussianBlur(base, (3, 3), 0)
+
+    _, otsu = cv2.threshold(base, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+    adapt = cv2.adaptiveThreshold(
+        base,
+        255,
+        cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
+        cv2.THRESH_BINARY,
+        31,
+        3,
+    )
+    _, trunc = cv2.threshold(base, 170, 255, cv2.THRESH_TRUNC)
+
+    return [
+        (otsu, 1.00),
+        (adapt, 0.95),
+        (trunc, 0.85),
+    ]
+
+
+def _ocr_hypotheses(reader, crop, max_per_input: int = 3, max_total: int = 6):
+    hyps = {}
+    try:
+        prepared = _prepare_ocr_inputs(crop)
+    except Exception:
+        prepared = [(crop, 1.0)]
+
+    for ocr_in, prep_w in prepared:
+        with redirect_stdout(StringIO()):
+            ocr = reader.readtext(
+                ocr_in,
+                allowlist="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+                paragraph=False,
+            )
+        if not ocr:
+            continue
+
+        ranked = sorted(ocr, key=lambda x: float(x[2]) if len(x) > 2 else 0.0, reverse=True)
+        for rank, token in enumerate(ranked[: max(1, int(max_per_input))]):
+            text = _clean_plate(token[1] if len(token) > 1 else "")
+            conf = float(token[2]) if len(token) > 2 else 0.0
+            if not text:
+                continue
+            rank_w = 1.0 if rank == 0 else (0.78 if rank == 1 else 0.62)
+            weight = prep_w * rank_w
+            score = conf * weight
+            cur = hyps.get(text)
+            if cur is None or score > cur["score"]:
+                hyps[text] = {
+                    "text": text,
+                    "ocr_conf": conf,
+                    "weight": weight,
+                    "score": score,
+                }
+
+    out = sorted(hyps.values(), key=lambda h: -float(h.get("score", 0.0)))
+    return out[: max(1, int(max_total))]
 
 
 def _maybe_save_crop(crop, save_crops: bool, crop_dir: str, crop_prefix: str, frame_idx: int, text: str, det_conf: float) -> str:
@@ -415,24 +509,23 @@ def _detect_in_frame(
         crop = img[y1:y2, x1:x2]
         det_conf = float(b.conf[0].item()) if getattr(b, "conf", None) is not None else 0.0
 
-        # Rectify + enhance low-res plates before OCR.
-        try:
-            ocr_in = _prepare_ocr_input(crop)
-        except Exception:
-            ocr_in = crop
-
-        with redirect_stdout(StringIO()):
-            ocr = reader.readtext(
-                ocr_in,
-                allowlist="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-                paragraph=False,
-            )
-        if not ocr:
+        ocr_hyps = _ocr_hypotheses(reader, crop, max_per_input=3, max_total=5)
+        if not ocr_hyps:
             continue
 
-        best = max(ocr, key=lambda t: float(t[2]) if len(t) > 2 else 0.0)
-        text = _clean_plate(best[1] if len(best) > 1 else "")
-        ocr_conf = float(best[2]) if len(best) > 2 else 0.0
+        best = max(
+            ocr_hyps,
+            key=lambda h: float(h.get("ocr_conf", 0.0))
+            * float(h.get("weight", 1.0))
+            * max(
+                0.0,
+                1.0
+                + _plate_validity_bonus(str(h.get("text", "")))
+                + _ca_positional_hint_bonus(str(h.get("text", ""))),
+            ),
+        )
+        text = _clean_plate(str(best.get("text", "")))
+        ocr_conf = float(best.get("ocr_conf", 0.0))
         if not text:
             continue
 
@@ -609,78 +702,72 @@ def _infer(
                         break
             samples = list(sample_map.values())
             for s in samples:
-                try:
-                    ocr_in = _prepare_ocr_input(s["crop"])
-                except Exception:
-                    ocr_in = s["crop"]
-                with redirect_stdout(StringIO()):
-                    ocr = reader.readtext(
-                        ocr_in,
-                        allowlist="ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
-                        paragraph=False,
-                    )
-                if not ocr:
+                ocr_hyps = _ocr_hypotheses(reader, s["crop"], max_per_input=3, max_total=6)
+                if not ocr_hyps:
                     continue
+                crop_path_cache = None
+                for hyp in ocr_hyps:
+                    text = _clean_plate(str(hyp.get("text", "")))
+                    ocr_conf = float(hyp.get("ocr_conf", 0.0))
+                    hyp_w = float(hyp.get("weight", 1.0))
+                    if not text:
+                        continue
 
-                best = max(ocr, key=lambda x: float(x[2]) if len(x) > 2 else 0.0)
-                text = _clean_plate(best[1] if len(best) > 1 else "")
-                ocr_conf = float(best[2]) if len(best) > 2 else 0.0
-                if not text:
-                    continue
+                    sharp_w = min(1.5, 1.0 + (float(s.get("sharpness", 0.0)) / 1200.0))
+                    raw_conf = float(s.get("det_conf", 0.0)) * ocr_conf
+                    score = raw_conf * max(
+                        0.0,
+                        1.0 + _plate_validity_bonus(text) + _ca_positional_hint_bonus(text),
+                    ) * sharp_w * hyp_w
+                    weighted_raw_conf = raw_conf * hyp_w
+                    t["raw_text_scores"][text] += weighted_raw_conf
 
-                sharp_w = min(1.5, 1.0 + (float(s.get("sharpness", 0.0)) / 1200.0))
-                raw_conf = float(s.get("det_conf", 0.0)) * ocr_conf
-                score = raw_conf * max(
-                    0.0,
-                    1.0 + _plate_validity_bonus(text) + _ca_positional_hint_bonus(text),
-                ) * sharp_w
-                t["raw_text_scores"][text] += raw_conf
+                    variants = _ca_confusion_variants(text)
+                    if not variants:
+                        variants = [text]
+                    for v in variants:
+                        v_w = 1.0 if v == text else 0.82
+                        t["text_scores"][v] += score * v_w
 
-                variants = _ca_confusion_variants(text)
-                if not variants:
-                    variants = [text]
-                for v in variants:
-                    v_w = 1.0 if v == text else 0.85
-                    t["text_scores"][v] += score * v_w
-
-                crop_path = _maybe_save_crop(
-                    s["crop"],
-                    save_crops,
-                    crop_dir,
-                    prefix,
-                    int(s.get("frame_idx", 0)),
-                    text,
-                    float(s.get("det_conf", 0.0)),
-                )
-                obs = {
-                    "plate": text,
-                    "confidence": raw_conf,
-                    "bbox": s.get("bbox"),
-                    "time_sec": float(s.get("time_sec", 0.0)),
-                    "crop_path": crop_path,
-                }
-                cur_t = t["best_by_text"].get(text)
-                if cur_t is None or float(obs["confidence"]) > float(cur_t.get("confidence", 0.0)):
-                    t["best_by_text"][text] = obs
-                for v in variants:
-                    cur_v = t["best_by_text"].get(v)
-                    if cur_v is None or float(obs["confidence"]) > float(cur_v.get("confidence", 0.0)):
-                        t["best_by_text"][v] = {
-                            "plate": v,
-                            "confidence": raw_conf,
-                            "bbox": s.get("bbox"),
-                            "time_sec": float(s.get("time_sec", 0.0)),
-                            "crop_path": crop_path,
-                        }
-                cur_raw_t = t["best_raw_by_text"].get(text)
-                if cur_raw_t is None or float(obs["confidence"]) > float(cur_raw_t.get("confidence", 0.0)):
-                    t["best_raw_by_text"][text] = obs
-                cur_any = t["best_any"]
-                if cur_any is None or float(obs["confidence"]) > float(cur_any.get("confidence", 0.0)):
-                    t["best_any"] = obs
-                cur_raw_any = t["best_raw_any"]
-                if cur_raw_any is None or float(obs["confidence"]) > float(cur_raw_any.get("confidence", 0.0)):
-                    t["best_raw_any"] = obs
+                    if crop_path_cache is None:
+                        crop_path_cache = _maybe_save_crop(
+                            s["crop"],
+                            save_crops,
+                            crop_dir,
+                            prefix,
+                            int(s.get("frame_idx", 0)),
+                            text,
+                            float(s.get("det_conf", 0.0)),
+                        )
+                    obs = {
+                        "plate": text,
+                        "confidence": raw_conf,
+                        "bbox": s.get("bbox"),
+                        "time_sec": float(s.get("time_sec", 0.0)),
+                        "crop_path": crop_path_cache,
+                    }
+                    cur_t = t["best_by_text"].get(text)
+                    if cur_t is None or float(obs["confidence"]) > float(cur_t.get("confidence", 0.0)):
+                        t["best_by_text"][text] = obs
+                    for v in variants:
+                        cur_v = t["best_by_text"].get(v)
+                        if cur_v is None or float(obs["confidence"]) > float(cur_v.get("confidence", 0.0)):
+                            t["best_by_text"][v] = {
+                                "plate": v,
+                                "confidence": raw_conf,
+                                "bbox": s.get("bbox"),
+                                "time_sec": float(s.get("time_sec", 0.0)),
+                                "crop_path": crop_path_cache,
+                            }
+                    cur_raw_t = t["best_raw_by_text"].get(text)
+                    if cur_raw_t is None or float(obs["confidence"]) > float(cur_raw_t.get("confidence", 0.0)):
+                        t["best_raw_by_text"][text] = obs
+                    cur_any = t["best_any"]
+                    if cur_any is None or float(obs["confidence"]) > float(cur_any.get("confidence", 0.0)):
+                        t["best_any"] = obs
+                    cur_raw_any = t["best_raw_any"]
+                    if cur_raw_any is None or float(obs["confidence"]) > float(cur_raw_any.get("confidence", 0.0)):
+                        t["best_raw_any"] = obs
 
         cands = []
         for t in tracks:
@@ -695,7 +782,13 @@ def _infer(
             if raw_winner and len(raw_winner) >= 6:
                 winner_score = float(t["text_scores"].get(winner, 0.0))
                 raw_score = float(t["raw_text_scores"].get(raw_winner, 0.0))
-                if winner_score <= 0.0 or raw_score >= (winner_score * 0.95):
+                winner_ca = bool(re.match(r"^[0-9][A-Z]{3}[0-9]{3}$", winner))
+                raw_ca = bool(re.match(r"^[0-9][A-Z]{3}[0-9]{3}$", raw_winner))
+                if winner_score <= 0.0:
+                    winner = raw_winner
+                elif raw_ca and not winner_ca and raw_score >= (winner_score * 0.75):
+                    winner = raw_winner
+                elif raw_ca == winner_ca and raw_score >= (winner_score * 1.35):
                     winner = raw_winner
             if len(winner) < 6:
                 continue

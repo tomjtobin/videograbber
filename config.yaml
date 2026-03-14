@@ -13,8 +13,11 @@ mqtt:
   topic_clip: radioui/video/clip
   topic_detection: radioui/video/detection
   qos: 1
+  include_crop_b64: true
+  crop_b64_max_bytes: 16384
 
 clip:
+  mode: continuous
   dir: ./clips
   seconds: 20
   rotate_degrees: 270

@@ -96,7 +96,31 @@ go run ./cmd/videograbber -config ./config.yaml -stdout -progress
 - Topic: `radioui/video/detection`
 - Payload fields include:
   - `detection_id`, `camera_id`, `clip_id`, `observed_at`, `type`, `value`, `confidence`, `bbox`
-  - optional: `source`, `clip_seq`, `input_time`, `crop_uri`
+  - optional: `source`, `clip_seq`, `input_time`, `crop_uri`, `crop_b64`
+
+If `mqtt.include_crop_b64: true`, detection events include base64-encoded crop bytes in `crop_b64` (guarded by `mqtt.crop_b64_max_bytes`).
+
+Example detection payload with embedded crop:
+
+```json
+{
+  "detection_id": "d_driveway1_20260314T000922776Z_02",
+  "camera_id": "driveway1",
+  "clip_id": "c_20260314_000905Z_4fa849c6",
+  "observed_at": "2026-03-14T00:09:22.776399Z",
+  "source": "yolo26",
+  "clip_seq": 1,
+  "input_time": "04:45",
+  "type": "plate",
+  "value": "8LN2521",
+  "confidence": 0.31,
+  "bbox": {"x": 0.24, "y": 0.57, "w": 0.17, "h": 0.05},
+  "crop_uri": "file://./clips/crops/c_20260314_000905Z_4fa849c6_f000175_8LN2521_0776.jpg",
+  "crop_b64": "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAIBAQEBAQIBAQECAgICAgQDAgICAgUEBAMEBgUGBgYFBgYGBwkIBgcJBwYGCAsICQoKCgoKBggLDAsKDAkKCgr/.../ioorrotpCUUXbJoI4/llXPcZqYzxgcyD86KKuUnqNRQ03kCDiUciuZ1+/V7j923frRRXM3oPY//2Q=="
+}
+```
+
+The `crop_b64` value above is truncated for readability; actual payload contains the full base64 string.
 
 ## Troubleshooting
 

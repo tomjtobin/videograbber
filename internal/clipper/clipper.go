@@ -19,6 +19,38 @@ type CaptureOptions struct {
 	OutputFilePath string
 }
 
+type SegmentOptions struct {
+	InputURL        string
+	RTSPTransport   string
+	SeekSeconds     float64
+	Seconds         int
+	RotateDegrees   int
+	FlipHorizontal  bool
+	OutputDir       string
+	OutputNameTmpl  string
+}
+
+type SegmentCapture struct {
+	done chan error
+	cmd  *exec.Cmd
+}
+
+func (c *SegmentCapture) Done() <-chan error {
+	return c.done
+}
+
+func (c *SegmentCapture) Stop() error {
+	if c == nil || c.cmd == nil || c.cmd.Process == nil {
+		return nil
+	}
+	if err := c.cmd.Process.Kill(); err != nil {
+		if !strings.Contains(err.Error(), "process already finished") {
+			return err
+		}
+	}
+	return <-c.done
+}
+
 func rotationFilter(degrees int) (string, error) {
 	switch degrees {
 	case 0:
@@ -95,6 +127,66 @@ func CaptureClip(ctx context.Context, opt CaptureOptions) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	return cmd.Run()
+}
+
+func StartSegmentCapture(ctx context.Context, opt SegmentOptions) (*SegmentCapture, error) {
+	if opt.OutputNameTmpl == "" {
+		opt.OutputNameTmpl = "segment_%06d.mp4"
+	}
+	if err := os.MkdirAll(opt.OutputDir, 0o755); err != nil {
+		return nil, err
+	}
+
+	args := []string{"-y", "-hide_banner", "-loglevel", "error"}
+	inputURL := opt.InputURL
+	if strings.HasPrefix(inputURL, "rtsp://") {
+		args = append(args, "-rtsp_transport", opt.RTSPTransport)
+	}
+	if strings.HasPrefix(inputURL, "tcp/h264://") {
+		inputURL = strings.Replace(inputURL, "tcp/h264://", "tcp://", 1)
+		inputURL = strings.TrimSuffix(inputURL, "/")
+		args = append(args, "-f", "h264")
+	}
+	if opt.SeekSeconds > 0 && !strings.Contains(inputURL, "://") {
+		args = append(args, "-ss", fmt.Sprintf("%.3f", opt.SeekSeconds))
+	}
+
+	args = append(args,
+		"-i", inputURL,
+		"-an",
+	)
+
+	vf, err := videoFilter(CaptureOptions{RotateDegrees: opt.RotateDegrees, FlipHorizontal: opt.FlipHorizontal})
+	if err != nil {
+		return nil, err
+	}
+	if vf != "" {
+		args = append(args, "-vf", vf)
+	}
+
+	args = append(args,
+		"-c:v", "libx264",
+		"-preset", "veryfast",
+		"-movflags", "+faststart",
+		"-f", "segment",
+		"-segment_time", fmt.Sprintf("%d", opt.Seconds),
+		"-segment_format", "mp4",
+		"-reset_timestamps", "1",
+		filepath.Join(opt.OutputDir, opt.OutputNameTmpl),
+	)
+
+	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+
+	s := &SegmentCapture{done: make(chan error, 1), cmd: cmd}
+	go func() {
+		s.done <- cmd.Wait()
+	}()
+	return s, nil
 }
 
 func ExtractJpegFrameFiltered(ctx context.Context, inputFilePath string, secondsFromStart float64, outputFilePath string, videoFilter string) error {

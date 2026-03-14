@@ -37,4 +37,5 @@ type DetectionEvent struct {
 	Confidence  float64 `json:"confidence,omitempty"`
 	BBox        *BBox   `json:"bbox,omitempty"`
 	CropURI     string  `json:"crop_uri,omitempty"`
+	CropB64     string  `json:"crop_b64,omitempty"`
 }
